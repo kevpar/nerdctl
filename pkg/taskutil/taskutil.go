@@ -145,7 +145,20 @@ func NewTask(ctx context.Context, client *containerd.Client, container container
 			ioCreator = cioutil.NewContainerIO(opts.Namespace, opts.LogURI, true, in, opts.Con, nil)
 		} else {
 			streams := processAttachStreamsOpt(opts.AttachStreamOpt)
-			ioCreator = cioutil.NewContainerIO(opts.Namespace, opts.LogURI, false, streams.stdIn, streams.stdOut, streams.stdErr)
+			var stdinC io.ReadCloser
+			if streams.stdIn != nil {
+				stdinC = &StdinCloser{
+					Stdin: streams.stdIn,
+					Closer: func() {
+						if t, err := container.Task(ctx, nil); err != nil {
+							log.G(ctx).WithError(err).Debugf("failed to get task for StdinCloser")
+						} else {
+							t.CloseIO(ctx, containerd.WithStdinCloser)
+						}
+					},
+				}
+			}
+			ioCreator = cioutil.NewContainerIO(opts.Namespace, opts.LogURI, false, stdinC, streams.stdOut, streams.stdErr)
 		}
 
 	} else if opts.IsTerminal && opts.IsDetach {
